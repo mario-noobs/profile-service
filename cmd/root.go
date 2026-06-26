@@ -4,7 +4,6 @@ import (
 	"demo-service/common"
 	"demo-service/composer"
 	"demo-service/middleware"
-	"demo-service/proto/pb"
 	"fmt"
 	"github.com/gin-gonic/gin"
 	"github.com/spf13/cobra"
@@ -13,9 +12,6 @@ import (
 	smdlw "github.com/viettranx/service-context/component/ginc/middleware"
 	"github.com/viettranx/service-context/component/gormc"
 	"github.com/viettranx/service-context/component/jwtc"
-	"google.golang.org/grpc"
-	"log"
-	"net"
 	"net/http"
 	"os"
 	"time"
@@ -57,46 +53,23 @@ var rootCmd = &cobra.Command{
 			c.JSON(http.StatusOK, gin.H{"data": "pong"})
 		})
 
-		go StartGRPCServices(serviceCtx)
+		v1 := router.Group("/v1")
+		SetupRoutes(v1, serviceCtx)
 
-		//v1 := router.Group("/v1")
-		//
-		//SetupRoutes(v1, serviceCtx)
-		//
 		if err := router.Run(fmt.Sprintf(":%d", ginComp.GetPort())); err != nil {
 			logger.Fatal(err)
 		}
 	},
 }
 
-//func SetupRoutes(router *gin.RouterGroup, serviceCtx sctx.ServiceContext) {
-//
-//	userAPIService := composer.ComposeUserAPIService(serviceCtx)
-//
-//	requireAuthMdw := middleware.RequireAuth(composer.ComposeAuthRPCClient(serviceCtx))
-//
-//	router.GET("/profile", requireAuthMdw, userAPIService.GetUserProfileHdl())
-//}
+func SetupRoutes(router *gin.RouterGroup, serviceCtx sctx.ServiceContext) {
+	userAPIService := composer.ComposeUserAPIService(serviceCtx)
+	requireAuthMdw := middleware.RequireAuth(composer.ComposeAuthRPCClient(serviceCtx))
 
-func StartGRPCServices(serviceCtx sctx.ServiceContext) {
-	configComp := serviceCtx.MustGet(common.KeyCompConf).(common.Config)
-	logger := serviceCtx.Logger("grpc")
-
-	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", configComp.GetGRPCPort()))
-
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	logger.Infof("GRPC Server is listening on %d ...\n", configComp.GetGRPCPort())
-
-	s := grpc.NewServer(grpc.UnaryInterceptor(middleware.AuthInterceptor(composer.ComposeAuthRPCClient(serviceCtx))))
-
-	pb.RegisterUserServiceServer(s, composer.ComposeUserGRPCService(serviceCtx))
-
-	if err := s.Serve(lis); err != nil {
-		log.Fatalln(err)
-	}
+	router.GET("/profile", requireAuthMdw, userAPIService.GetUserProfileHdl())
+	router.GET("/users/:id", requireAuthMdw, userAPIService.GetUserByIdHdl())
+	router.POST("/users/list", requireAuthMdw, userAPIService.GetUsersByIdsHdl())
+	router.POST("/users", userAPIService.CreateUserHdl())
 }
 
 func Execute() {
